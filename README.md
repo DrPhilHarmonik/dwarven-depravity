@@ -1,0 +1,110 @@
+# dwarven-depravity
+
+A collection of DFHack Lua scripts for bending (or outright breaking) your dwarven civilization's ethical constraints.
+
+All scripts patch the loaded entity raw at runtime. Changes persist for the current DF session only -- run them once per session or add to `dfhack-config/init.d/` for automatic operation.
+
+---
+
+## Scripts
+
+### sapient-butcher
+
+Queue butcher jobs for sapient creature corpses (goblins, elves, troglodytes, etc.).
+
+Patches `EAT_SAPIENT_OTHER`, `EAT_SAPIENT_KILL`, `MAKE_TROPHY_SAPIENT`, and `MAKE_TROPHY_SAME_RACE` to `ACCEPTABLE`. Clears the `dead_dwarf` flag from all items so products are usable. Manually queues `ButcherAnimal` jobs for sapient corpses that the vanilla auto-trigger ignores.
+
+```
+sapient-butcher                  queue butcher jobs for eligible sapient corpses
+sapient-butcher --include-own    include your own race/civ corpses (e.g. dwarves)
+sapient-butcher --no-unforbid    skip forbidden corpses instead of clearing them
+sapient-butcher --quiet          suppress output when nothing to do
+sapient-butcher --debug          show all corpses and their status
+```
+
+A raw mod for new worlds is included at `mods/sapient_butcher/`.
+
+---
+
+### cannibalism-ok
+
+Make your civilization comfortable eating sapient flesh.
+
+Patches `EAT_SAPIENT_OTHER` and `EAT_SAPIENT_KILL` to `ACCEPTABLE` so dwarves don't get unhappy thoughts from consuming goblin roast, elf stew, etc. Also clears `dead_dwarf` from all items so sapient-derived food and materials are hauled and used.
+
+Pairs naturally with `sapient-butcher`: butcher handles getting the corpses processed, cannibalism-ok handles the eating side.
+
+```
+cannibalism-ok                   patch ethics and clear dead_dwarf flags
+cannibalism-ok --quiet           suppress output when nothing to change
+cannibalism-ok --dry             show what would change without changing it
+```
+
+---
+
+### flip-ethics
+
+View and edit any civilization's ethics at runtime.
+
+```
+flip-ethics                      list your civ's current ethics
+flip-ethics --set NAME=VALUE     set a specific ethic (repeatable)
+flip-ethics --all VALUE          set every ethic to one response level
+flip-ethics --goblinize          copy ethics from the most evil civ in the world
+flip-ethics --copy <entity-id>   copy another civ's ethics to yours
+flip-ethics --diff <entity-id>   show what differs between your civ and another
+flip-ethics --list-civs          list all known civilization entities with IDs
+```
+
+Valid response values (case-insensitive):
+`UNTHINKABLE` `PERSONAL_MATTER` `JUSTIFIED_IF_GOOD_REASON` `JUSTIFIED_IF_EXTREME_REASON` `ONLY_IF_SANCTIONED` `ACCEPTABLE` `REQUIRED`
+
+Examples:
+
+```
+flip-ethics --set EAT_SAPIENT_KILL=ACCEPTABLE
+flip-ethics --set TORTURE_AS_POLICY=ACCEPTABLE --set SACRIFICE_SAPIENT=ACCEPTABLE
+flip-ethics --all ACCEPTABLE
+flip-ethics --goblinize
+flip-ethics --list-civs
+flip-ethics --diff 3
+```
+
+`--goblinize` finds the most ethically permissive non-player civilization and copies its ethics wholesale. `--all UNTHINKABLE` turns your dwarves into extreme pacifist vegans. Experiment responsibly.
+
+---
+
+## Installation
+
+Copy the `.lua` files to your DFHack scripts directory:
+
+```
+<DF install>/hack/scripts/
+```
+
+For automatic daily operation, add to `dfhack-config/init.d/`:
+
+```
+repeat --time 1 --timeunit days --command [ sapient-butcher --quiet ]
+repeat --time 1 --timeunit days --command [ cannibalism-ok --quiet ]
+```
+
+`flip-ethics` is typically run manually as needed.
+
+### Raw mod (optional, new worlds only)
+
+To bake sapient butchering into worldgen, copy the mod folder:
+
+```
+mods/sapient_butcher/ -> ~/.local/share/Bay 12 Games/Dwarf Fortress/mods/sapient_butcher (1)/
+```
+
+Enable it in the DF mod manager before worldgen. The DFHack scripts work on any existing world without it.
+
+---
+
+## Notes
+
+- All patches apply to `entity_raw` in memory and do not persist to the save file.
+- Ethics that are already at the target value are skipped (idempotent).
+- `flip-ethics --goblinize` and `--copy` overwrite all ethics on your civ's entity raw. Use `--diff` first to see what you're getting into.
