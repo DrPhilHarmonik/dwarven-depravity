@@ -108,3 +108,11 @@ Enable it in the DF mod manager before worldgen. The DFHack scripts work on any 
 - All patches apply to `entity_raw` in memory and do not persist to the save file.
 - Ethics that are already at the target value are skipped (idempotent).
 - `flip-ethics --goblinize` and `--copy` overwrite all ethics on your civ's entity raw. Use `--diff` first to see what you're getting into.
+
+## Tests
+
+```bash
+python -m pytest tests
+```
+
+The tests run the real scripts under plain Lua with DF stubbed out.

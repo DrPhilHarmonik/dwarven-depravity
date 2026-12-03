@@ -1,0 +1,358 @@
+"""The dwarven-depravity scripts, run under a plain Lua interpreter.
+
+DF is stubbed out: a world with three civs (yours, a goblin one and an elf
+one), their ethics, and a few corpses and butcher's workshops. Each test runs
+the real script and checks what it printed and what it changed.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+LUA = shutil.which("lua") or shutil.which("luajit")
+pytestmark = pytest.mark.skipif(LUA is None, reason="lua not installed")
+
+PRELUDE = r"""
+local script_path = ...
+
+local function enum(names)
+    local e = {}
+    for i, n in ipairs(names) do e[n] = i - 1; e[i - 1] = n end
+    return e
+end
+
+df = {
+    ethic_type = enum{'KILL_ENTITY_MEMBER', 'EAT_SAPIENT_OTHER', 'EAT_SAPIENT_KILL',
+                      'MAKE_TROPHY_SAPIENT', 'MAKE_TROPHY_SAME_RACE', 'TORTURE_AS_POLICY'},
+    ethic_response = enum{'NOT_APPLICABLE', 'ACCEPTABLE', 'PERSONAL_MATTER',
+                          'JUSTIFIED_IF_NO_REPERCUSSIONS', 'UNTHINKABLE'},
+    job_type = enum{'ButcherAnimal'},
+    job_role_type = enum{'Reagent'},
+    job_item_vector_id = enum{'ANY', 'CORPSE'},
+    global = {
+        plotinfo = {civ_id = 1, race_id = 0},
+        world = {
+            entities = {all = {}},
+            items = {all = {}, other = {CORPSE = {}}},
+            buildings = {other = {WORKSHOP_BUTCHER = {}}},
+            raws = {creatures = {all = {}}},
+        },
+    },
+}
+
+-- Response values here run 0..4 with ACCEPTABLE = 1, so the goblinize score
+-- (count of ethics at ACCEPTABLE or above) favours the more permissive civ
+-- only if that test sets values accordingly.
+local R = df.ethic_response
+function civ(id, name, ethics)
+    local raw = {ethic = {}}
+    for _, v in pairs(df.ethic_type) do
+        if type(v) == 'number' then raw.ethic[v] = R.UNTHINKABLE end
+    end
+    for k, v in pairs(ethics or {}) do raw.ethic[df.ethic_type[k]] = R[v] end
+    local e = {id = id, name = name, entity_raw = raw}
+    table.insert(df.global.world.entities.all, e)
+    return e
+end
+function ethic(e, name) return df.ethic_response[e.entity_raw.ethic[df.ethic_type[name]]] end
+
+mine = civ(1, 'The Nations of Flight')
+goblins = civ(2, 'The Dark Pits', {EAT_SAPIENT_OTHER = 'ACCEPTABLE', TORTURE_AS_POLICY = 'ACCEPTABLE'})
+elves = civ(3, 'The Leafy Grove', {KILL_ENTITY_MEMBER = 'PERSONAL_MATTER'})
+
+-- Creature 0 is a dwarf (your race), 1 a goblin, 2 a cow.
+local function creature(id, sapient)
+    df.global.world.raws.creatures.all[id] = {creature_id = id,
+        caste = {{flags = {CAN_SPEAK = sapient, CAN_LEARN = sapient}}}}
+end
+creature(0, true); creature(1, true); creature(2, false)
+df.global.world.raws.creatures.all[0].creature_id = 'DWARF'
+df.global.world.raws.creatures.all[1].creature_id = 'GOBLIN'
+df.global.world.raws.creatures.all[2].creature_id = 'COW'
+
+df.historical_figure = {find = function(id) return id == 7 and {civ_id = 1} or nil end}
+
+function corpse(race, opts)
+    opts = opts or {}
+    local c = {race = race, hist_figure_id = opts.hf or -1,
+        pos = opts.pos or {x = 0, y = 0, z = 0},
+        flags = {forbid = opts.forbid, in_job = opts.in_job, dead_dwarf = opts.dead_dwarf}}
+    table.insert(df.global.world.items.other.CORPSE, c)
+    table.insert(df.global.world.items.all, c)
+    return c
+end
+function item(flags)
+    local it = {flags = flags or {}}
+    table.insert(df.global.world.items.all, it)
+    return it
+end
+function butcher(x, y, z)
+    local b = {centerx = x, centery = y, z = z, flags = {exists = true}, jobs = {}}
+    table.insert(df.global.world.buildings.other.WORKSHOP_BUTCHER, b)
+    return b
+end
+
+jobs = {}
+local Vec = {}
+Vec.__index = Vec
+function Vec:insert(_, v) table.insert(self, v) end
+df.job_item = {new = function() return {} end}
+attach_fails = false
+removed = 0
+dfhack = {
+    script_help = function() return 'HELP' end,
+    printerr = function(s) print('ERR ' .. s) end,
+    translation = {translateName = function(name) return name end},
+    items = {getPosition = function(it) return it.pos.x, it.pos.y, it.pos.z end},
+    job = {
+        createLinked = function()
+            local j = {job_items = {elements = setmetatable({}, Vec)}, items = {}}
+            table.insert(jobs, j)
+            return j
+        end,
+        attachJobItem = function(job, it)
+            if attach_fails then return false end
+            table.insert(job.items, it); it.flags.in_job = true
+            return true
+        end,
+        assignToWorkshop = function(job, shop) job.shop = shop; table.insert(shop.jobs, job) end,
+        removeJob = function(job) removed = removed + 1 end,
+    },
+}
+function xyz2pos(x, y, z) return {x = x, y = y, z = z} end
+
+function run(...)
+    local chunk = assert(loadfile(script_path))
+    local ok, err = pcall(chunk, ...)
+    if not ok then print('error: ' .. tostring(err)) end
+end
+"""
+
+
+def lua(tmp_path: Path, script: str, body: str) -> list[str]:
+    harness = tmp_path / "harness.lua"
+    harness.write_text(PRELUDE + body, encoding="utf-8")
+    result = subprocess.run(
+        [LUA, str(harness), str(ROOT / script)], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert not any(line.startswith("error:") for line in result.stdout.splitlines()), result.stdout
+    return result.stdout.splitlines()
+
+
+# -- cannibalism-ok ---------------------------------------------------------
+
+
+def test_cannibalism_ok_patches_eating_and_clears_dead_dwarf(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "cannibalism-ok.lua",
+        "local a = item{dead_dwarf = true}; item{}\n"
+        "run()\n"
+        "print(ethic(mine, 'EAT_SAPIENT_OTHER'), ethic(mine, 'EAT_SAPIENT_KILL'),"
+        " ethic(mine, 'TORTURE_AS_POLICY'), tostring(a.flags.dead_dwarf))\n",
+    )
+
+    assert "cannibalism-ok: cleared dead_dwarf flag from 1 item(s)" in out
+    assert out[-1] == "ACCEPTABLE\tACCEPTABLE\tUNTHINKABLE\tfalse"
+
+
+def test_cannibalism_ok_dry_changes_nothing(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "cannibalism-ok.lua",
+        "local a = item{dead_dwarf = true}\nrun('--dry')\n"
+        "print(ethic(mine, 'EAT_SAPIENT_OTHER'), tostring(a.flags.dead_dwarf))\n",
+    )
+
+    assert "cannibalism-ok: [dry] patched EAT_SAPIENT_OTHER -> ACCEPTABLE" in out
+    assert out[-1] == "UNTHINKABLE\ttrue"
+
+
+def test_cannibalism_ok_quiet_says_nothing_when_nothing_changes(tmp_path: Path) -> None:
+    out = lua(tmp_path, "cannibalism-ok.lua", "run()\nprint('--')\nrun('--quiet')\n")
+
+    assert out[-1] == "--"
+    assert "nothing to do" not in "\n".join(out)
+
+
+# -- flip-ethics ------------------------------------------------------------
+
+
+def test_flip_ethics_lists_your_civs_ethics_by_name(tmp_path: Path) -> None:
+    out = lua(tmp_path, "flip-ethics.lua", "run()\n")
+
+    assert out[0] == "-- The Nations of Flight (your civ) --"
+    assert [line.split()[0] for line in out[1:]] == sorted(line.split()[0] for line in out[1:])
+    assert len(out) == 7
+
+
+def test_flip_ethics_lists_civs(tmp_path: Path) -> None:
+    out = lua(tmp_path, "flip-ethics.lua", "run('--list-civs')\n")
+
+    assert out[1:] == ["  [   1]  The Nations of Flight", "  [   2]  The Dark Pits", "  [   3]  The Leafy Grove"]
+
+
+def test_flip_ethics_set_is_case_blind_and_repeatable(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        "run('--set', 'eat_sapient_kill=acceptable', '--set', 'TORTURE_AS_POLICY=PERSONAL_MATTER')\n"
+        "print(ethic(mine, 'EAT_SAPIENT_KILL'), ethic(mine, 'TORTURE_AS_POLICY'))\n",
+    )
+
+    assert "flip-ethics: EAT_SAPIENT_KILL  UNTHINKABLE -> ACCEPTABLE" in out
+    assert out[-1] == "ACCEPTABLE\tPERSONAL_MATTER"
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ("'--set', 'NOPE=ACCEPTABLE'", "ERR flip-ethics: unknown ethic type: NOPE"),
+        ("'--set', 'EAT_SAPIENT_KILL=MAYBE'", "ERR flip-ethics: unknown response value: MAYBE"),
+        ("'--set', 'EAT_SAPIENT_KILL'", "ERR flip-ethics: --set requires NAME=VALUE, got: EAT_SAPIENT_KILL"),
+        ("'--all', 'MAYBE'", "ERR flip-ethics: unknown response value: MAYBE"),
+        ("'--copy', 'goblins'", "ERR flip-ethics: --copy requires a numeric entity ID (see --list-civs)"),
+        ("'--diff', '99'", "ERR flip-ethics: no entity with id 99 (see --list-civs)"),
+    ],
+)
+def test_flip_ethics_rejects_bad_input_without_changing_anything(tmp_path: Path, args: str, message: str) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        f"run({args})\nprint(ethic(mine, 'EAT_SAPIENT_KILL'))\n",
+    )
+
+    assert message in out
+    assert out[-1] == "UNTHINKABLE"
+
+
+def test_flip_ethics_all_sets_every_ethic(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        "run('--all', 'ACCEPTABLE')\n"
+        "for _, n in ipairs{'KILL_ENTITY_MEMBER', 'TORTURE_AS_POLICY'} do print(ethic(mine, n)) end\n",
+    )
+
+    assert "flip-ethics: set 6 ethics to ACCEPTABLE" in out
+    assert out[-2:] == ["ACCEPTABLE", "ACCEPTABLE"]
+
+
+def test_flip_ethics_diff_shows_only_differences(tmp_path: Path) -> None:
+    out = lua(tmp_path, "flip-ethics.lua", "run('--diff', '2')\n")
+
+    rows = [line.split()[0] for line in out[3:]]
+    assert rows == ["EAT_SAPIENT_OTHER", "TORTURE_AS_POLICY"]
+
+
+def test_flip_ethics_copy_takes_another_civs_ethics(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        "run('--copy', '3')\nprint(ethic(mine, 'KILL_ENTITY_MEMBER'))\n",
+    )
+
+    assert "flip-ethics: copied 6 ethics from The Leafy Grove to your civ" in out
+    assert out[-1] == "PERSONAL_MATTER"
+
+
+# -- sapient-butcher --------------------------------------------------------
+
+
+def test_sapient_butcher_needs_a_workshop(tmp_path: Path) -> None:
+    out = lua(tmp_path, "sapient-butcher.lua", "corpse(1)\nrun()\nprint(#jobs)\n")
+
+    assert "sapient-butcher: no active butcher workshops found" in out
+    assert out[-1] == "0"
+
+
+def test_sapient_butcher_queues_goblins_at_the_nearest_shop(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "local far = butcher(50, 50, 0); local near = butcher(5, 5, 0)\n"
+        "corpse(1, {pos = {x = 4, y = 4, z = 0}})\n"
+        "run('--quiet')\n"
+        "local j = jobs[1]\n"
+        "print(#jobs, j.shop == near, j.pos.x, j.pos.y, j.pos.z, j.job_type == df.job_type.ButcherAnimal)\n",
+    )
+
+    assert "sapient-butcher: queued 1 job(s)" in out
+    assert out[-1] == "1\ttrue\t5\t5\t0\ttrue"
+
+
+def test_sapient_butcher_leaves_animals_your_dead_and_claimed_corpses(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "butcher(0, 0, 0)\n"
+        "local cow = corpse(2, {forbid = true})\n"
+        "local dwarf = corpse(0, {forbid = true})\n"
+        "local citizen = corpse(1, {hf = 7, forbid = true})\n"
+        "corpse(1, {in_job = true})\n"
+        "run()\n"
+        "print(#jobs, tostring(cow.flags.forbid), tostring(dwarf.flags.forbid), tostring(citizen.flags.forbid))\n",
+    )
+
+    assert "sapient-butcher: no eligible sapient corpses found" in out
+    # Skipped corpses keep their forbid.
+    assert out[-1] == "0\ttrue\ttrue\ttrue"
+
+
+def test_sapient_butcher_include_own_takes_your_dead(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "butcher(0, 0, 0)\ncorpse(0)\nrun('--include-own', '--quiet')\nprint(#jobs)\n",
+    )
+
+    assert out[-1] == "1"
+
+
+def test_sapient_butcher_unforbids_only_what_it_queues(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "butcher(0, 0, 0)\nlocal g = corpse(1, {forbid = true})\n"
+        "run('--quiet')\nprint(#jobs, tostring(g.flags.forbid))\n",
+    )
+
+    assert out[-1] == "1\tfalse"
+
+
+def test_sapient_butcher_no_unforbid_skips_forbidden(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "butcher(0, 0, 0)\nlocal g = corpse(1, {forbid = true})\n"
+        "run('--no-unforbid', '--quiet')\nprint(#jobs, tostring(g.flags.forbid))\n",
+    )
+
+    assert out[-1] == "0\ttrue"
+
+
+def test_sapient_butcher_removes_a_job_it_could_not_fill(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "butcher(0, 0, 0)\ncorpse(1)\nattach_fails = true\nrun()\nprint(removed)\n",
+    )
+
+    assert "sapient-butcher: failed to queue job for GOBLIN: could not attach corpse to job" in out
+    assert out[-1] == "1"
+
+
+def test_sapient_butcher_patches_butchering_ethics(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "sapient-butcher.lua",
+        "run()\nprint(ethic(mine, 'MAKE_TROPHY_SAPIENT'), ethic(mine, 'TORTURE_AS_POLICY'))\n",
+    )
+
+    assert out[-1] == "ACCEPTABLE\tUNTHINKABLE"

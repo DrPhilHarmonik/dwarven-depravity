@@ -87,6 +87,9 @@ local function queueButcherJob(corpse, workshop)
 
     local job = dfhack.job.createLinked()
     job.job_type = df.job_type.ButcherAnimal
+    -- A job a script makes needs the workshop's position: without it DF
+    -- drops the job silently once a dwarf takes it.
+    job.pos = xyz2pos(workshop.centerx, workshop.centery, workshop.z)
 
     local jitem = df.job_item:new()
     jitem.quantity = 1
@@ -94,7 +97,9 @@ local function queueButcherJob(corpse, workshop)
     job.job_items.elements:insert('#', jitem)
 
     if not dfhack.job.attachJobItem(job, corpse, df.job_role_type.Reagent, 0, -1) then
-        job:delete()
+        -- createLinked put the job in the world's job list; deleting it
+        -- outright would leave that list pointing at freed memory.
+        dfhack.job.removeJob(job)
         return false, "could not attach corpse to job"
     end
 
@@ -177,6 +182,11 @@ for _, item in ipairs(df.global.world.items.other.CORPSE) do
 
     if item.flags.in_job then goto continue end
 
+    -- Decide first, unforbid after: a corpse that is skipped (your own dead,
+    -- or an animal) keeps the forbid you gave it.
+    if not include_own and isOwnCivOrRace(item) then goto continue end
+    if not isSapientRace(race_id) then goto continue end
+
     if item.flags.forbid then
         if auto_unforbid then
             item.flags.forbid = false
@@ -184,9 +194,6 @@ for _, item in ipairs(df.global.world.items.other.CORPSE) do
             goto continue
         end
     end
-
-    if not include_own and isOwnCivOrRace(item) then goto continue end
-    if not isSapientRace(race_id) then goto continue end
 
     local pos = xyz2pos(dfhack.items.getPosition(item))
     local shop, dist = findNearestButcher(pos, shops)
