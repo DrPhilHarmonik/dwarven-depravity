@@ -135,7 +135,10 @@ end
 
 local function entityName(entity)
     if entity.name then
-        local n = dfhack.TranslateName(entity.name, true)
+        -- dfhack.TranslateName moved to dfhack.translation.translateName.
+        local translate = (dfhack.translation and dfhack.translation.translateName)
+            or dfhack.TranslateName
+        local n = translate(entity.name, true)
         if n and n ~= '' then return n end
     end
     return ('entity#%d'):format(entity.id)
