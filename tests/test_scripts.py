@@ -20,10 +20,13 @@ pytestmark = pytest.mark.skipif(LUA is None, reason="lua not installed")
 PRELUDE = r"""
 local script_path = ...
 
+-- Like a DFHack enum: names and values resolve by indexing, but pairs() only
+-- sees the metadata fields, never the items.
 local function enum(names)
-    local e = {}
-    for i, n in ipairs(names) do e[n] = i - 1; e[i - 1] = n end
-    return e
+    local items = {}
+    for i, n in ipairs(names) do items[n] = i - 1; items[i - 1] = n end
+    return setmetatable({_kind = 'enum-type', _first_item = 0, _last_item = #names - 1},
+        {__index = items})
 end
 
 df = {
@@ -51,9 +54,7 @@ df = {
 local R = df.ethic_response
 function civ(id, name, ethics)
     local raw = {ethic = {}}
-    for _, v in pairs(df.ethic_type) do
-        if type(v) == 'number' then raw.ethic[v] = R.UNTHINKABLE end
-    end
+    for v = 0, df.ethic_type._last_item do raw.ethic[v] = R.UNTHINKABLE end
     for k, v in pairs(ethics or {}) do raw.ethic[df.ethic_type[k]] = R[v] end
     local e = {id = id, name = name, entity_raw = raw}
     table.insert(df.global.world.entities.all, e)
@@ -260,6 +261,23 @@ def test_flip_ethics_copy_takes_another_civs_ethics(tmp_path: Path) -> None:
 
     assert "flip-ethics: copied 6 ethics from The Leafy Grove to your civ" in out
     assert out[-1] == "PERSONAL_MATTER"
+
+
+def test_flip_ethics_goblinize_copies_the_most_permissive_civ(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        "run('--goblinize')\nprint(ethic(mine, 'TORTURE_AS_POLICY'), ethic(mine, 'KILL_ENTITY_MEMBER'))\n",
+    )
+
+    assert "flip-ethics: copied 6 ethics from The Dark Pits (score 2) to your civ" in out
+    assert out[-1] == "ACCEPTABLE\tUNTHINKABLE"
+
+
+def test_flip_ethics_rejects_an_unknown_argument(tmp_path: Path) -> None:
+    out = lua(tmp_path, "flip-ethics.lua", "run('set', 'EAT_SAPIENT_KILL=ACCEPTABLE')\n")
+
+    assert out == ["ERR flip-ethics: unknown argument: set (see --help)"]
 
 
 # -- sapient-butcher --------------------------------------------------------

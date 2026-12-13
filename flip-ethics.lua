@@ -13,9 +13,11 @@
 --   flip-ethics --help                -- show this help
 --
 -- Response values (case-insensitive):
---   UNTHINKABLE  PERSONAL_MATTER  JUSTIFIED_IF_GOOD_REASON
---   JUSTIFIED_IF_EXTREME_REASON   ONLY_IF_SANCTIONED
---   ACCEPTABLE   REQUIRED
+--   NOT_APPLICABLE  ACCEPTABLE  PERSONAL_MATTER  REQUIRED
+--   JUSTIFIED_IF_NO_REPERCUSSIONS  JUSTIFIED_IF_GOOD_REASON
+--   JUSTIFIED_IF_EXTREME_REASON    JUSTIFIED_IF_SELF_DEFENSE
+--   ONLY_IF_SANCTIONED  MISGUIDED  SHUN  APPALLING  UNTHINKABLE
+--   PUNISH_REPRIMAND  PUNISH_SERIOUS  PUNISH_EXILE  PUNISH_CAPITAL
 --
 -- Examples:
 --   flip-ethics --set EAT_SAPIENT_KILL=ACCEPTABLE
@@ -33,23 +35,26 @@ if raw_args[1] == '--help' or raw_args[1] == '-h' then
     return
 end
 
--- Build enum lookup tables, filtering out internal sentinel names
-local ethic_by_name = {}
-local ethic_by_val  = {}
-for name, val in pairs(df.ethic_type) do
-    if type(val) == 'number' and val >= 0 and not name:match('^_') then
-        ethic_by_name[name:upper()] = val
-        ethic_by_val[val]           = name
+-- pairs() on a DFHack enum yields only its metadata, so walk it by value.
+local function enumItems(enum)
+    local items = {}
+    for val = enum._first_item, enum._last_item do
+        local name = enum[val]
+        if val >= 0 and name then items[#items + 1] = {name, val} end
     end
+    return items
 end
+
+local ethics = enumItems(df.ethic_type)
+
+local ethic_by_name = {}
+for _, e in ipairs(ethics) do ethic_by_name[e[1]:upper()] = e[2] end
 
 local resp_by_name = {}
 local resp_by_val  = {}
-for name, val in pairs(df.ethic_response) do
-    if type(val) == 'number' and val >= 0 and not name:match('^_') then
-        resp_by_name[name:upper()] = val
-        resp_by_val[val]           = name
-    end
+for _, r in ipairs(enumItems(df.ethic_response)) do
+    resp_by_name[r[1]:upper()] = r[2]
+    resp_by_val[r[2]]          = r[1]
 end
 
 -- Parse arguments
@@ -112,6 +117,9 @@ while i <= #raw_args do
             return
         end
         mode = 'diff'
+    else
+        dfhack.printerr('flip-ethics: unknown argument: ' .. arg .. ' (see --help)')
+        return
     end
     i = i + 1
 end
@@ -147,12 +155,9 @@ end
 -- Print all ethics for an entity raw, sorted by name
 local function printEthics(eraw, label)
     local rows = {}
-    for name, val in pairs(df.ethic_type) do
-        if type(val) == 'number' and val >= 0 and not name:match('^_') then
-            local rval = eraw.ethic[val]
-            local rname = resp_by_val[rval] or tostring(rval)
-            table.insert(rows, {name, rname})
-        end
+    for _, e in ipairs(ethics) do
+        local rval = eraw.ethic[e[2]]
+        table.insert(rows, {e[1], resp_by_val[rval] or tostring(rval)})
     end
     table.sort(rows, function(a, b) return a[1] < b[1] end)
     print(('-- %s --'):format(label))
@@ -164,15 +169,11 @@ end
 -- Print ethics that differ between two entity raws
 local function printDiff(eraw_a, label_a, eraw_b, label_b)
     local rows = {}
-    for name, val in pairs(df.ethic_type) do
-        if type(val) == 'number' and val >= 0 and not name:match('^_') then
-            local ra = eraw_a.ethic[val]
-            local rb = eraw_b.ethic[val]
-            if ra ~= rb then
-                local rna = resp_by_val[ra] or tostring(ra)
-                local rnb = resp_by_val[rb] or tostring(rb)
-                table.insert(rows, {name, rna, rnb})
-            end
+    for _, e in ipairs(ethics) do
+        local ra = eraw_a.ethic[e[2]]
+        local rb = eraw_b.ethic[e[2]]
+        if ra ~= rb then
+            table.insert(rows, {e[1], resp_by_val[ra] or tostring(ra), resp_by_val[rb] or tostring(rb)})
         end
     end
     if #rows == 0 then
@@ -237,11 +238,9 @@ end
 if mode == 'all' then
     local rname = resp_by_val[all_val] or tostring(all_val)
     local count = 0
-    for _, val in pairs(df.ethic_type) do
-        if type(val) == 'number' and val >= 0 and not tostring(val):match('^_') then
-            player.entity_raw.ethic[val] = all_val
-            count = count + 1
-        end
+    for _, e in ipairs(ethics) do
+        player.entity_raw.ethic[e[2]] = all_val
+        count = count + 1
     end
     print(('flip-ethics: set %d ethics to %s'):format(count, rname))
     return
@@ -255,16 +254,17 @@ if mode == 'goblinize' then
     local best_score = -1
     local player_id  = df.global.plotinfo.civ_id
     local ACCEPTABLE = df.ethic_response.ACCEPTABLE
+    local REQUIRED   = df.ethic_response.REQUIRED
 
     for _, entity in ipairs(df.global.world.entities.all) do
         if entity.id ~= player_id and entity.entity_raw then
-            -- Score: count ethics at ACCEPTABLE or higher
+            -- Score: count ethics that are ACCEPTABLE or REQUIRED. The other
+            -- values are not a scale (UNTHINKABLE is above ACCEPTABLE).
             local score = 0
-            for _, val in pairs(df.ethic_type) do
-                if type(val) == 'number' and val >= 0 then
-                    if entity.entity_raw.ethic[val] >= ACCEPTABLE then
-                        score = score + 1
-                    end
+            for _, e in ipairs(ethics) do
+                local r = entity.entity_raw.ethic[e[2]]
+                if r == ACCEPTABLE or (REQUIRED and r == REQUIRED) then
+                    score = score + 1
                 end
             end
             if score > best_score then
@@ -281,11 +281,9 @@ if mode == 'goblinize' then
 
     -- Copy ethics
     local count = 0
-    for _, val in pairs(df.ethic_type) do
-        if type(val) == 'number' and val >= 0 then
-            player.entity_raw.ethic[val] = best.entity_raw.ethic[val]
-            count = count + 1
-        end
+    for _, e in ipairs(ethics) do
+        player.entity_raw.ethic[e[2]] = best.entity_raw.ethic[e[2]]
+        count = count + 1
     end
     print(('flip-ethics: copied %d ethics from %s (score %d) to your civ'):format(
         count, entityName(best), best_score))
@@ -300,11 +298,9 @@ if mode == 'copy' then
         return
     end
     local count = 0
-    for _, val in pairs(df.ethic_type) do
-        if type(val) == 'number' and val >= 0 then
-            player.entity_raw.ethic[val] = target.entity_raw.ethic[val]
-            count = count + 1
-        end
+    for _, e in ipairs(ethics) do
+        player.entity_raw.ethic[e[2]] = target.entity_raw.ethic[e[2]]
+        count = count + 1
     end
     print(('flip-ethics: copied %d ethics from %s to your civ'):format(
         count, entityName(target)))
