@@ -12,11 +12,11 @@ All scripts patch the loaded entity raw at runtime. Changes persist for the curr
 
 Queue butcher jobs for sapient creature corpses (goblins, elves, troglodytes, etc.).
 
-Patches `EAT_SAPIENT_OTHER`, `EAT_SAPIENT_KILL`, `MAKE_TROPHY_SAPIENT`, and `MAKE_TROPHY_SAME_RACE` to `ACCEPTABLE`. Clears the `dead_dwarf` flag from all items so products are usable. Manually queues `ButcherAnimal` jobs for sapient corpses that the vanilla auto-trigger ignores.
+Patches `EAT_SAPIENT_OTHER`, `EAT_SAPIENT_KILL`, `MAKE_TROPHY_SAPIENT`, and `MAKE_TROPHY_SAME_RACE` to `ACCEPTABLE`. Clears the `dead_dwarf` flag from other sapients' remains so products are usable. Your own dead (your race, and anyone of any race who belonged to your civ or fort) and pets keep it unless you pass `--include-own`. Manually queues `ButcherAnimal` jobs for sapient corpses that the vanilla auto-trigger ignores.
 
 ```
 sapient-butcher                  queue butcher jobs for eligible sapient corpses
-sapient-butcher --include-own    include your own race/civ corpses (e.g. dwarves)
+sapient-butcher --include-own    include your own dead, of any race
 sapient-butcher --no-unforbid    skip forbidden corpses instead of clearing them
 sapient-butcher --quiet          suppress output when nothing to do
 sapient-butcher --debug          show all corpses and their status
@@ -30,13 +30,14 @@ A raw mod for new worlds is included at `mods/sapient_butcher/`.
 
 Make your civilization comfortable eating sapient flesh.
 
-Patches `EAT_SAPIENT_OTHER` and `EAT_SAPIENT_KILL` to `ACCEPTABLE` so dwarves don't get unhappy thoughts from consuming goblin roast, elf stew, etc. Also clears `dead_dwarf` from all items so sapient-derived food and materials are hauled and used.
+Patches `EAT_SAPIENT_OTHER` and `EAT_SAPIENT_KILL` to `ACCEPTABLE` so dwarves don't get unhappy thoughts from consuming goblin roast, elf stew, etc. Also clears `dead_dwarf` from other sapients' remains so food and materials made from them are hauled and used. Your own dead and pets keep it.
 
 Pairs naturally with `sapient-butcher`: butcher handles getting the corpses processed, cannibalism-ok handles the eating side.
 
 ```
 cannibalism-ok                   patch ethics and clear dead_dwarf flags
 cannibalism-ok --quiet           suppress output when nothing to change
+cannibalism-ok --include-own     clear the flag from your own dead too
 cannibalism-ok --dry             show what would change without changing it
 ```
 

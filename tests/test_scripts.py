@@ -38,7 +38,7 @@ df = {
     job_role_type = enum{'Reagent'},
     job_item_vector_id = enum{'ANY', 'CORPSE'},
     global = {
-        plotinfo = {civ_id = 1, race_id = 0},
+        plotinfo = {civ_id = 1, race_id = 0, group_id = 50},
         world = {
             entities = {all = {}},
             items = {all = {}, other = {CORPSE = {}}},
@@ -76,19 +76,25 @@ df.global.world.raws.creatures.all[0].creature_id = 'DWARF'
 df.global.world.raws.creatures.all[1].creature_id = 'GOBLIN'
 df.global.world.raws.creatures.all[2].creature_id = 'COW'
 
-df.historical_figure = {find = function(id) return id == 7 and {civ_id = 1} or nil end}
+-- 7 is of your civ, 8 belonged to your fort, 9 to neither.
+local figures = {[7] = {civ_id = 1, entity_links = {}}, [8] = {civ_id = 2, entity_links = {{entity_id = 50}}},
+    [9] = {civ_id = 2, entity_links = {{entity_id = 2}}}}
+df.historical_figure = {find = function(id) return figures[id] end}
+-- Unit 70 lives in your fort; its figure says nothing about it.
+df.unit = {find = function(id) return id == 70 and {civ_id = 1} or nil end}
+df.item_body_component = {is_instance = function(_, it) return it.race ~= nil end}
 
 function corpse(race, opts)
     opts = opts or {}
-    local c = {race = race, hist_figure_id = opts.hf or -1,
+    local c = {race = race, hist_figure_id = opts.hf or -1, unit_id = opts.unit or -1,
         pos = opts.pos or {x = 0, y = 0, z = 0},
         flags = {forbid = opts.forbid, in_job = opts.in_job, dead_dwarf = opts.dead_dwarf}}
     table.insert(df.global.world.items.other.CORPSE, c)
     table.insert(df.global.world.items.all, c)
     return c
 end
-function item(flags)
-    local it = {flags = flags or {}}
+function item(flags, made_of)
+    local it = {flags = flags or {}, made_of = made_of}
     table.insert(df.global.world.items.all, it)
     return it
 end
@@ -109,6 +115,7 @@ dfhack = {
     script_help = function() return 'HELP' end,
     printerr = function(s) print('ERR ' .. s) end,
     translation = {translateName = function(name) return name end},
+    matinfo = {decode = function(it) return {creature = df.global.world.raws.creatures.all[it.made_of]} end},
     items = {getPosition = function(it) return it.pos.x, it.pos.y, it.pos.z end},
     job = {
         createLinked = function()
@@ -374,3 +381,44 @@ def test_sapient_butcher_patches_butchering_ethics(tmp_path: Path) -> None:
     )
 
     assert out[-1] == "ACCEPTABLE\tUNTHINKABLE"
+
+
+# -- your own dead ----------------------------------------------------------
+
+DEAD = """
+butcher(0, 0, 0)
+local function dead(opts) opts.dead_dwarf = true; return opts end
+bodies = {
+    dwarf = corpse(0, dead{}), civ = corpse(1, dead{hf = 7}), fort = corpse(1, dead{hf = 8}),
+    resident = corpse(1, dead{unit = 70}), pet = corpse(2, dead{}),
+    dwarf_bone = item({dead_dwarf = true}, 0),
+    goblin = corpse(1, dead{hf = 9}), goblin_meat = item({dead_dwarf = true}, 1),
+}
+function marked()
+    local names = {}
+    for name, it in pairs(bodies) do if it.flags.dead_dwarf then table.insert(names, name) end end
+    table.sort(names)
+    print(#names == 0 and 'none' or table.concat(names, ' '))
+end
+"""
+
+
+@pytest.mark.parametrize("script", ["sapient-butcher.lua", "cannibalism-ok.lua"])
+def test_your_own_dead_and_pets_keep_the_mark(tmp_path: Path, script: str) -> None:
+    out = lua(tmp_path, script, DEAD + "run()\nmarked()\n")
+
+    assert out[-1] == "civ dwarf dwarf_bone fort pet resident"
+    assert any("6 item(s): your own dead, and pets" in line for line in out)
+
+
+@pytest.mark.parametrize("script", ["sapient-butcher.lua", "cannibalism-ok.lua"])
+def test_include_own_clears_the_mark_from_everything(tmp_path: Path, script: str) -> None:
+    out = lua(tmp_path, script, DEAD + "run('--include-own')\nmarked()\n")
+
+    assert out[-1] == "none"
+
+
+def test_sapient_butcher_never_queues_anyone_who_belonged_to_the_fort(tmp_path: Path) -> None:
+    out = lua(tmp_path, "sapient-butcher.lua", DEAD + "run('--quiet')\nprint(#jobs, jobs[1].items[1] == bodies.goblin)\n")
+
+    assert out[-1] == "1\ttrue"

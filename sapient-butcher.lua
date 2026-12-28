@@ -4,7 +4,7 @@
 --
 -- Usage:
 --   sapient-butcher               -- run once manually
---   sapient-butcher --include-own  -- include own civ/race corpses (e.g. dwarves)
+--   sapient-butcher --include-own  -- include your own dead, of any race
 --   sapient-butcher --no-unforbid  -- skip forbidden corpses instead of clearing them
 --   sapient-butcher --quiet        -- suppress output when nothing to do
 --   sapient-butcher --debug        -- show all corpses and their status
@@ -32,12 +32,18 @@ for _, arg in ipairs(raw_args) do
     if arg == '--quiet'       then quiet         = true  end
 end
 
--- Check if a corpse belongs to our own race or civilization
-local function isOwnCivOrRace(item)
-    if item.race == df.global.plotinfo.race_id then return true end
-    if item.hist_figure_id >= 0 then
-        local hf = df.historical_figure.find(item.hist_figure_id)
-        if hf and hf.civ_id == df.global.plotinfo.civ_id then return true end
+-- Whether a corpse or body part is one of ours: our race, or anyone of any
+-- race who belonged to our civ or fort, such as an elf who became a citizen.
+local function isOwnBody(item)
+    local ours = df.global.plotinfo
+    if item.race == ours.race_id then return true end
+    local unit = df.unit.find(item.unit_id)
+    if unit and unit.civ_id == ours.civ_id then return true end
+    local hf = df.historical_figure.find(item.hist_figure_id)
+    if not hf then return false end
+    if hf.civ_id == ours.civ_id then return true end
+    for _, link in ipairs(hf.entity_links) do
+        if link.entity_id == ours.civ_id or link.entity_id == ours.group_id then return true end
     end
     return false
 end
@@ -135,17 +141,36 @@ local function patchEthics()
     return false
 end
 
--- Clear dead_dwarf from all items so dwarves will haul and craft with them
+-- Whether the dead_dwarf mark may come off: the remains of someone else's
+-- sapient, or meat, leather, bone and so on made from one. Our own dead and
+-- pets keep it; the mark is what stops dwarves using them as material.
+local function mayUse(item)
+    if df.item_body_component:is_instance(item) then
+        return include_own or (isSapientRace(item.race) and not isOwnBody(item))
+    end
+    local mat = dfhack.matinfo.decode(item)
+    local own = df.global.world.raws.creatures.all[df.global.plotinfo.race_id]
+    return include_own or not (mat and mat.creature and mat.creature.creature_id == own.creature_id)
+end
+
+-- Clear dead_dwarf so dwarves will haul and craft with sapient remains
 local function clearDeadDwarfFlag()
-    local cleared = 0
+    local cleared, kept = 0, 0
     for _, item in ipairs(df.global.world.items.all) do
         if item.flags.dead_dwarf then
-            item.flags.dead_dwarf = false
-            cleared = cleared + 1
+            if mayUse(item) then
+                item.flags.dead_dwarf = false
+                cleared = cleared + 1
+            else
+                kept = kept + 1
+            end
         end
     end
     if cleared > 0 then
         print(('sapient-butcher: cleared dead_dwarf flag from %d item(s)'):format(cleared))
+    end
+    if kept > 0 and not quiet then
+        print(('sapient-butcher: left it on %d item(s): your own dead, and pets'):format(kept))
     end
 end
 
@@ -174,7 +199,7 @@ for _, item in ipairs(df.global.world.items.other.CORPSE) do
 
     if debug_mode then
         local sapient = isSapientRace(race_id)
-        local own = isOwnCivOrRace(item)
+        local own = isOwnBody(item)
         print(('  corpse: %s  in_job=%s  sapient=%s  own=%s'):format(
             race_name, tostring(item.flags.in_job), tostring(sapient), tostring(own)
         ))
@@ -184,7 +209,7 @@ for _, item in ipairs(df.global.world.items.other.CORPSE) do
 
     -- Decide first, unforbid after: a corpse that is skipped (your own dead,
     -- or an animal) keeps the forbid you gave it.
-    if not include_own and isOwnCivOrRace(item) then goto continue end
+    if not include_own and isOwnBody(item) then goto continue end
     if not isSapientRace(race_id) then goto continue end
 
     if item.flags.forbid then
