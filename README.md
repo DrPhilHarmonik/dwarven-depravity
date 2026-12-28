@@ -77,11 +77,13 @@ flip-ethics --diff 3
 
 ## Installation
 
-Copy the `.lua` files to your DFHack scripts directory:
+Copy the `.lua` files to DFHack's folder for your own scripts, which DFHack updates leave alone:
 
 ```
-<DF install>/hack/scripts/
+<DF install>/dfhack-config/scripts/
 ```
+
+Don't put them in `hack/scripts/`: that folder belongs to DFHack, and an update can remove them.
 
 For automatic daily operation, add to `dfhack-config/init.d/`:
 
