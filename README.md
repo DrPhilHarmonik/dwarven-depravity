@@ -2,7 +2,7 @@
 
 A collection of DFHack Lua scripts for bending (or outright breaking) your dwarven civilization's ethical constraints.
 
-All scripts patch the loaded entity raw at runtime. Changes persist for the current DF session only -- run them once per session or add to `dfhack-config/init.d/` for automatic operation.
+All scripts patch the loaded entity raw at runtime. Changes persist for the current DF session only -- run them once per session or add them to `dfhack-config/init/onMapLoad.init` for automatic operation. `help <script>` in DFHack shows each one's help page.
 
 ---
 
@@ -64,7 +64,7 @@ Examples:
 
 ```
 flip-ethics --set EAT_SAPIENT_KILL=ACCEPTABLE
-flip-ethics --set TORTURE_AS_POLICY=ACCEPTABLE --set SACRIFICE_SAPIENT=ACCEPTABLE
+flip-ethics --set TORTURE_FOR_FUN=ACCEPTABLE --set SLAVERY=SHUN
 flip-ethics --all ACCEPTABLE
 flip-ethics --goblinize
 flip-ethics --list-civs
@@ -85,11 +85,11 @@ Copy the `.lua` files to DFHack's folder for your own scripts, which DFHack upda
 
 Don't put them in `hack/scripts/`: that folder belongs to DFHack, and an update can remove them.
 
-For automatic daily operation, add to `dfhack-config/init.d/`:
+For automatic daily operation, add to `dfhack-config/init/onMapLoad.init`:
 
 ```
-repeat --time 1 --timeunit days --command [ sapient-butcher --quiet ]
-repeat --time 1 --timeunit days --command [ cannibalism-ok --quiet ]
+repeat --name sapient-butcher --time 1 --timeUnits days --command [ sapient-butcher --quiet ]
+repeat --name cannibalism-ok --time 1 --timeUnits days --command [ cannibalism-ok --quiet ]
 ```
 
 `flip-ethics` is typically run manually as needed.

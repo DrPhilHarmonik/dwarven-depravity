@@ -1,17 +1,47 @@
--- sapient-butcher: Queue butcher jobs for sapient creature corpses
--- Bypasses the EAT_SAPIENT_OTHER ethic check that normally prevents dwarves
--- from butchering goblin, troglodyte, elf, and other sapient corpses.
---
--- Usage:
---   sapient-butcher               -- run once manually
---   sapient-butcher --include-own  -- include your own dead, of any race
---   sapient-butcher --no-unforbid  -- skip forbidden corpses instead of clearing them
---   sapient-butcher --quiet        -- suppress output when nothing to do
---   sapient-butcher --debug        -- show all corpses and their status
---   sapient-butcher --help         -- show this help
---
--- For automatic operation, this script auto-registers a daily repeat on load.
--- Place in dfhack-config/init.d/ or run once to activate.
+-- Queue butcher jobs for the corpses of sapient creatures.
+--[====[
+
+sapient-butcher
+===============
+
+Tags: fort | armok | items | jobs
+
+Dwarves won't butcher goblins, elves, troglodytes and other creatures that can
+speak or learn, and DF never queues those jobs. This does, in three steps:
+
+1. It makes eating sapients and making trophies of them ``ACCEPTABLE`` to your
+   civ. DF does not save this, so it is gone the next time you load.
+2. It clears the "dead dwarf" mark from sapient remains, so dwarves will haul
+   and use what comes of them.
+3. It queues a butcher job for each sapient corpse at the nearest butcher's
+   shop. A forbidden corpse is unforbidden first.
+
+Your own dead are left alone: anyone of your race, and anyone of any race who
+belonged to your civ or fort. So are pets.
+
+It queues every corpse it finds; there is no way to pick. Save first. With no
+butcher's shop it still does steps 1 and 2. Each run does all of this once.
+
+Usage
+-----
+
+    sapient-butcher                 queue a job for every sapient corpse
+    sapient-butcher --no-unforbid   leave forbidden corpses alone
+    sapient-butcher --include-own   take your own dead and pets' remains too
+    sapient-butcher --quiet         print only what was changed or queued
+    sapient-butcher --debug         also list every corpse and why it counts
+
+``--debug`` is not a trial run: it queues the jobs as well.
+
+To run it every day, add this to ``dfhack-config/init/onMapLoad.init``::
+
+    repeat --name sapient-butcher --time 1 --timeUnits days --command [ sapient-butcher --quiet ]
+
+It then runs in every fort you load, until you take the line out.
+
+See also ``cannibalism-ok`` and ``flip-ethics``.
+
+]====]
 
 --@ module = false
 

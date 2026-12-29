@@ -1,31 +1,47 @@
--- flip-ethics: View and edit your civilization's ethics at runtime.
--- Changes apply to the loaded entity raw and persist for the session only
--- (not written to save files). Run each session or add to init.d/.
---
--- Usage:
---   flip-ethics                       -- list your civ's current ethics
---   flip-ethics --set NAME=VALUE      -- set one or more specific ethics (repeatable)
---   flip-ethics --all VALUE           -- set every ethic to a single response level
---   flip-ethics --goblinize           -- copy ethics from the most evil civ in the world
---   flip-ethics --copy <entity-id>    -- copy another civ's ethics to yours
---   flip-ethics --diff <entity-id>    -- show ethics that differ between your civ and another
---   flip-ethics --list-civs           -- list all known civilization entities with IDs
---   flip-ethics --help                -- show this help
---
--- Response values (case-insensitive):
---   NOT_APPLICABLE  ACCEPTABLE  PERSONAL_MATTER  REQUIRED
---   JUSTIFIED_IF_NO_REPERCUSSIONS  JUSTIFIED_IF_GOOD_REASON
---   JUSTIFIED_IF_EXTREME_REASON    JUSTIFIED_IF_SELF_DEFENSE
---   ONLY_IF_SANCTIONED  MISGUIDED  SHUN  APPALLING  UNTHINKABLE
---   PUNISH_REPRIMAND  PUNISH_SERIOUS  PUNISH_EXILE  PUNISH_CAPITAL
---
--- Examples:
---   flip-ethics --set EAT_SAPIENT_KILL=ACCEPTABLE
---   flip-ethics --set TORTURE_AS_POLICY=ACCEPTABLE --set SACRIFICE_SAPIENT=ACCEPTABLE
---   flip-ethics --all ACCEPTABLE
---   flip-ethics --goblinize
---   flip-ethics --list-civs
---   flip-ethics --diff 3
+-- See and change your civ's ethics.
+--[====[
+
+flip-ethics
+===========
+
+Tags: fort | armok | gameplay
+
+Lists what your civ thinks of killing, eating sapients, slavery, theft and so
+on, and changes it. DF does not save the changes, so make them again each time
+you load the fort.
+
+Usage
+-----
+
+    flip-ethics                    list your civ's ethics
+    flip-ethics --set NAME=VALUE   set one; repeat it to set several
+    flip-ethics --all VALUE        set every one to the same value
+    flip-ethics --list-civs        list the civs and other groups, with ids
+    flip-ethics --diff ID          show where yours differ from another's
+    flip-ethics --copy ID          replace yours with another's
+    flip-ethics --goblinize        replace yours with the most permissive civ's
+
+``--all``, ``--copy`` and ``--goblinize`` replace every ethic you have.
+
+Values, in any case:
+
+    NOT_APPLICABLE  ACCEPTABLE  PERSONAL_MATTER  REQUIRED
+    JUSTIFIED_IF_NO_REPERCUSSIONS  JUSTIFIED_IF_GOOD_REASON
+    JUSTIFIED_IF_EXTREME_REASON  JUSTIFIED_IF_SELF_DEFENSE
+    ONLY_IF_SANCTIONED  MISGUIDED  SHUN  APPALLING  UNTHINKABLE
+    PUNISH_REPRIMAND  PUNISH_SERIOUS  PUNISH_EXILE  PUNISH_CAPITAL
+
+Examples
+--------
+
+    flip-ethics --set EAT_SAPIENT_KILL=ACCEPTABLE
+    flip-ethics --set TORTURE_FOR_FUN=ACCEPTABLE --set SLAVERY=SHUN
+    flip-ethics --diff 3
+
+To set them for every fort you load, add the command to
+``dfhack-config/init/onMapLoad.init``.
+
+]====]
 
 --@ module = false
 

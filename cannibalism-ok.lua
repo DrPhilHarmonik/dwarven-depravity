@@ -1,21 +1,36 @@
--- cannibalism-ok: Make your civilization comfortable eating sapient flesh.
--- Patches EAT_SAPIENT_KILL and EAT_SAPIENT_OTHER to ACCEPTABLE so dwarves
--- don't get unhappy thoughts from consuming goblin roast, elf stew, etc.
--- Also clears the dead_dwarf flag from sapient remains and products so they are
--- actually usable. Your own dead, of any race, and pets keep the flag.
---
--- Works well alongside sapient-butcher, which handles the butchering side.
--- This script handles the eating side.
---
--- Usage:
---   cannibalism-ok               -- run once manually
---   cannibalism-ok --quiet       -- suppress output when nothing to change
---   cannibalism-ok --dry         -- show what would change without changing it
---   cannibalism-ok --include-own -- clear the flag from your own dead too
---   cannibalism-ok --help        -- show this help
---
--- For automatic operation, add to dfhack-config/init.d/:
---   repeat --time 1 --timeunit days --command [ cannibalism-ok --quiet ]
+-- Let your civ eat sapient creatures without unhappy thoughts.
+--[====[
+
+cannibalism-ok
+==============
+
+Tags: fort | armok | items
+
+Makes eating sapients ``ACCEPTABLE`` to your civ, which DF does not save, so it
+is gone the next time you load. Also clears the "dead dwarf" mark from their remains and what was made from them, so
+dwarves will haul, cook and use it.
+
+Your own dead are left alone: anyone of your race, and anyone of any race who
+belonged to your civ or fort. So are pets.
+
+``sapient-butcher`` does all of this too, and queues the butchering. Use this
+one when you only want the eating.
+
+Usage
+-----
+
+    cannibalism-ok                 change the ethics and clear the marks
+    cannibalism-ok --dry           show what would change, change nothing
+    cannibalism-ok --include-own   clear the mark from your own dead and pets too
+    cannibalism-ok --quiet         print nothing
+
+To run it every day, add this to ``dfhack-config/init/onMapLoad.init``::
+
+    repeat --name cannibalism-ok --time 1 --timeUnits days --command [ cannibalism-ok --quiet ]
+
+It then runs in every fort you load, until you take the line out.
+
+]====]
 
 --@ module = false
 
