@@ -34,6 +34,8 @@ df = {
                       'MAKE_TROPHY_SAPIENT', 'MAKE_TROPHY_SAME_RACE', 'TORTURE_AS_POLICY'},
     ethic_response = enum{'NOT_APPLICABLE', 'ACCEPTABLE', 'PERSONAL_MATTER',
                           'JUSTIFIED_IF_NO_REPERCUSSIONS', 'UNTHINKABLE'},
+    historical_entity_type = enum{'Civilization', 'Religion'},
+    creature_raw = {find = function(id) return ({[10] = {name = {'dwarves'}}, [11] = {name = {'goblins'}}})[id] end},
     job_type = enum{'ButcherAnimal'},
     job_role_type = enum{'Reagent'},
     job_item_vector_id = enum{'ANY', 'CORPSE'},
@@ -113,6 +115,7 @@ attach_fails = false
 removed = 0
 dfhack = {
     script_help = function() return 'HELP' end,
+    df2console = function(s) return s end,
     printerr = function(s) print('ERR ' .. s) end,
     translation = {translateName = function(name) return name end},
     matinfo = {decode = function(it) return {creature = df.global.world.raws.creatures.all[it.made_of]} end},
@@ -285,6 +288,52 @@ def test_flip_ethics_rejects_an_unknown_argument(tmp_path: Path) -> None:
     out = lua(tmp_path, "flip-ethics.lua", "run('set', 'EAT_SAPIENT_KILL=ACCEPTABLE')\n")
 
     assert out == ["ERR flip-ethics: unknown argument: set (see --help)"]
+
+
+# What gui/flip-ethics uses. creature_raw.name counts from 0 in DF, so [1] is the plural.
+
+KINDS = """
+mine.type, goblins.type, elves.type = 0, 0, 0
+mine.race, goblins.race, elves.race = 10, 11, 12
+mine.entity_raw.code, goblins.entity_raw.code, elves.entity_raw.code = 'MOUNTAIN', 'EVIL', 'FOREST'
+local second = civ(4, 'The Second Hall'); second.type, second.race, second.entity_raw = 0, 10, mine.entity_raw
+local faith = civ(5, 'The Faith'); faith.type, faith.entity_raw.code = 1, 'CULT'
+dfhack_flags = {module = true}
+run()
+"""
+
+
+def test_flip_ethics_as_a_module_prints_and_changes_nothing(tmp_path: Path) -> None:
+    out = lua(tmp_path, "flip-ethics.lua", KINDS + "print(ethic(mine, 'EAT_SAPIENT_KILL'))\n")
+
+    assert out == ["UNTHINKABLE"]
+
+
+def test_flip_ethics_groups_civs_that_share_ethics(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        KINDS + "for _, k in ipairs(civ_kinds()) do print(k.code, k.name, k.civs, k.score) end\n",
+    )
+
+    # Most permissive first; religions and the like are left out.
+    assert out == ["EVIL\tgoblins\t1\t2", "FOREST\tForest\t1\t0", "MOUNTAIN\tdwarves\t2\t0"]
+
+
+def test_flip_ethics_takes_anothers_ethics_and_puts_yours_back(tmp_path: Path) -> None:
+    out = lua(
+        tmp_path,
+        "flip-ethics.lua",
+        KINDS + "local raw = mine.entity_raw; local before = snapshot(raw)\n"
+        "restore(raw, goblins.entity_raw.ethic)\nprint(differences(raw, before), ethic(mine, 'TORTURE_AS_POLICY'))\n"
+        "restore(raw, before)\nprint(differences(raw, before), ethic(mine, 'TORTURE_AS_POLICY'))\n",
+    )
+
+    assert out == ["2\tACCEPTABLE", "0\tUNTHINKABLE"]
+
+
+def test_flip_ethics_names_read_as_words(tmp_path: Path) -> None:
+    assert lua(tmp_path, "flip-ethics.lua", KINDS + "print(plain('EAT_SAPIENT_KILL'))\n") == ["Eat sapient kill"]
 
 
 # -- sapient-butcher --------------------------------------------------------

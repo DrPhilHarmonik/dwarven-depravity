@@ -45,9 +45,10 @@ cannibalism-ok --dry             show what would change without changing it
 
 ### flip-ethics
 
-View and edit any civilization's ethics at runtime.
+View and edit your civilization's ethics at runtime, in a window or from the console.
 
 ```
+gui/flip-ethics                  open the window
 flip-ethics                      list your civ's current ethics
 flip-ethics --set NAME=VALUE     set a specific ethic (repeatable)
 flip-ethics --all VALUE          set every ethic to one response level
@@ -56,6 +57,10 @@ flip-ethics --copy <entity-id>   copy another civ's ethics to yours
 flip-ethics --diff <entity-id>   show what differs between your civ and another
 flip-ethics --list-civs          list all known civilization entities with IDs
 ```
+
+In the window, `Left` and `Right` change an ethic and `Enter` picks from a list. `Ctrl+T` takes every ethic of another kind of civ, `Ctrl+E` sets them all to one answer, `Ctrl+D` shows another kind's answers beside yours, and `Ctrl+Z` puts back what you had when you opened it.
+
+Civs of one kind share their ethics, so a change reaches every dwarven civ in the world, not only yours.
 
 Valid response values (case-insensitive):
 `NOT_APPLICABLE` `ACCEPTABLE` `PERSONAL_MATTER` `REQUIRED` `JUSTIFIED_IF_NO_REPERCUSSIONS` `JUSTIFIED_IF_GOOD_REASON` `JUSTIFIED_IF_EXTREME_REASON` `JUSTIFIED_IF_SELF_DEFENSE` `ONLY_IF_SANCTIONED` `MISGUIDED` `SHUN` `APPALLING` `UNTHINKABLE` `PUNISH_REPRIMAND` `PUNISH_SERIOUS` `PUNISH_EXILE` `PUNISH_CAPITAL`
@@ -82,6 +87,8 @@ Copy the `.lua` files to DFHack's folder for your own scripts, which DFHack upda
 ```
 <DF install>/dfhack-config/scripts/
 ```
+
+`gui/flip-ethics.lua` goes in the `gui` folder there, and needs `flip-ethics.lua` beside that folder.
 
 Don't put them in `hack/scripts/`: that folder belongs to DFHack, and an update can remove them.
 

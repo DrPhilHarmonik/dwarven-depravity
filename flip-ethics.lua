@@ -7,8 +7,11 @@ flip-ethics
 Tags: fort | armok | gameplay
 
 Lists what your civ thinks of killing, eating sapients, slavery, theft and so
-on, and changes it. DF does not save the changes, so make them again each time
-you load the fort.
+on, and changes it. ``gui/flip-ethics`` does the same in a window.
+
+Civs of one kind share their ethics, so a change reaches every dwarven civ in
+the world, not only yours. DF does not save the changes, so make them again
+each time you load the fort.
 
 Usage
 -----
@@ -43,13 +46,7 @@ To set them for every fort you load, add the command to
 
 ]====]
 
---@ module = false
-
-local raw_args = {...}
-if raw_args[1] == '--help' or raw_args[1] == '-h' then
-    print(dfhack.script_help())
-    return
-end
+--@ module = true
 
 -- pairs() on a DFHack enum yields only its metadata, so walk it by value.
 local function enumItems(enum)
@@ -71,6 +68,129 @@ local resp_by_val  = {}
 for _, r in ipairs(enumItems(df.ethic_response)) do
     resp_by_name[r[1]:upper()] = r[2]
     resp_by_val[r[2]]          = r[1]
+end
+
+-- Helpers
+
+local function getPlayerEntity()
+    local civ_id = df.global.plotinfo.civ_id
+    for _, entity in ipairs(df.global.world.entities.all) do
+        if entity.id == civ_id then return entity end
+    end
+    return nil
+end
+
+local function getEntityById(id)
+    for _, entity in ipairs(df.global.world.entities.all) do
+        if entity.id == id then return entity end
+    end
+    return nil
+end
+
+local function entityName(entity)
+    if entity.name then
+        -- dfhack.TranslateName moved to dfhack.translation.translateName.
+        local translate = (dfhack.translation and dfhack.translation.translateName)
+            or dfhack.TranslateName
+        local n = translate(entity.name, true)
+        if n and n ~= '' then return n end
+    end
+    return ('entity#%d'):format(entity.id)
+end
+
+-- For gui/flip-ethics too -------------------------------------------------
+
+function player_entity()
+    return getPlayerEntity()
+end
+
+function entity_name(entity)
+    return entityName(entity)
+end
+
+-- EAT_SAPIENT_KILL as "Eat sapient kill".
+function plain(name)
+    local text = name:lower():gsub('_', ' ')
+    return (text:gsub('^%l', string.upper))
+end
+
+-- Every ethic as {name, value}, in DF's order, which keeps related ones together.
+function ethic_list()
+    return ethics
+end
+
+function response_name(value)
+    return resp_by_val[value] or tostring(value)
+end
+
+-- Every answer DF knows as {name, value}.
+function response_list()
+    return enumItems(df.ethic_response)
+end
+
+-- How many ethics are ACCEPTABLE or REQUIRED. The other values are not a
+-- scale (UNTHINKABLE is above ACCEPTABLE).
+function permissiveness(eraw)
+    local score = 0
+    for _, e in ipairs(ethics) do
+        local r = eraw.ethic[e[2]]
+        if r == df.ethic_response.ACCEPTABLE or r == df.ethic_response.REQUIRED then
+            score = score + 1
+        end
+    end
+    return score
+end
+
+function snapshot(eraw)
+    local values = {}
+    for _, e in ipairs(ethics) do values[e[2]] = eraw.ethic[e[2]] end
+    return values
+end
+
+-- Takes a snapshot() or another civ's entity_raw.ethic.
+function restore(eraw, values)
+    for _, e in ipairs(ethics) do eraw.ethic[e[2]] = values[e[2]] end
+end
+
+function differences(eraw, values)
+    local count = 0
+    for _, e in ipairs(ethics) do
+        if eraw.ethic[e[2]] ~= values[e[2]] then count = count + 1 end
+    end
+    return count
+end
+
+-- One entry per kind of civ in the world, most permissive first: {code, name
+-- (such as "goblins"), raw, civs, score}. Civs of a kind share one entity_raw.
+function civ_kinds()
+    local kinds, by_code = {}, {}
+    for _, entity in ipairs(df.global.world.entities.all) do
+        local eraw = entity.entity_raw
+        if eraw and entity.type == df.historical_entity_type.Civilization then
+            local kind = by_code[eraw.code]
+            if not kind then
+                local creature = df.creature_raw.find(entity.race)
+                kind = {code = eraw.code, name = creature and creature.name[1] or plain(eraw.code),
+                    raw = eraw, civs = 0, score = permissiveness(eraw)}
+                by_code[eraw.code] = kind
+                table.insert(kinds, kind)
+            end
+            kind.civs = kind.civs + 1
+        end
+    end
+    table.sort(kinds, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        return a.name < b.name
+    end)
+    return kinds
+end
+
+if dfhack_flags and dfhack_flags.module then return end
+
+local raw_args = {...}
+if raw_args[1] == '--help' or raw_args[1] == '-h' then
+    print(dfhack.script_help())
+    return
 end
 
 -- Parse arguments
@@ -140,34 +260,6 @@ while i <= #raw_args do
     i = i + 1
 end
 
--- Helpers
-
-local function getPlayerEntity()
-    local civ_id = df.global.plotinfo.civ_id
-    for _, entity in ipairs(df.global.world.entities.all) do
-        if entity.id == civ_id then return entity end
-    end
-    return nil
-end
-
-local function getEntityById(id)
-    for _, entity in ipairs(df.global.world.entities.all) do
-        if entity.id == id then return entity end
-    end
-    return nil
-end
-
-local function entityName(entity)
-    if entity.name then
-        -- dfhack.TranslateName moved to dfhack.translation.translateName.
-        local translate = (dfhack.translation and dfhack.translation.translateName)
-            or dfhack.TranslateName
-        local n = translate(entity.name, true)
-        if n and n ~= '' then return n end
-    end
-    return ('entity#%d'):format(entity.id)
-end
-
 -- Print all ethics for an entity raw, sorted by name
 local function printEthics(eraw, label)
     local rows = {}
@@ -176,7 +268,7 @@ local function printEthics(eraw, label)
         table.insert(rows, {e[1], resp_by_val[rval] or tostring(rval)})
     end
     table.sort(rows, function(a, b) return a[1] < b[1] end)
-    print(('-- %s --'):format(label))
+    print(('-- %s --'):format(dfhack.df2console(label)))
     for _, row in ipairs(rows) do
         print(('  %-40s %s'):format(row[1], row[2]))
     end
@@ -184,6 +276,7 @@ end
 
 -- Print ethics that differ between two entity raws
 local function printDiff(eraw_a, label_a, eraw_b, label_b)
+    label_a, label_b = dfhack.df2console(label_a), dfhack.df2console(label_b)
     local rows = {}
     for _, e in ipairs(ethics) do
         local ra = eraw_a.ethic[e[2]]
@@ -210,7 +303,7 @@ if mode == 'list-civs' then
     print('-- Known civilization entities --')
     for _, entity in ipairs(df.global.world.entities.all) do
         if entity.entity_raw then
-            print(('  [%4d]  %s'):format(entity.id, entityName(entity)))
+            print(('  [%4d]  %s'):format(entity.id, dfhack.df2console(entityName(entity))))
         end
     end
     return
@@ -269,20 +362,10 @@ if mode == 'goblinize' then
     local best       = nil
     local best_score = -1
     local player_id  = df.global.plotinfo.civ_id
-    local ACCEPTABLE = df.ethic_response.ACCEPTABLE
-    local REQUIRED   = df.ethic_response.REQUIRED
 
     for _, entity in ipairs(df.global.world.entities.all) do
         if entity.id ~= player_id and entity.entity_raw then
-            -- Score: count ethics that are ACCEPTABLE or REQUIRED. The other
-            -- values are not a scale (UNTHINKABLE is above ACCEPTABLE).
-            local score = 0
-            for _, e in ipairs(ethics) do
-                local r = entity.entity_raw.ethic[e[2]]
-                if r == ACCEPTABLE or (REQUIRED and r == REQUIRED) then
-                    score = score + 1
-                end
-            end
+            local score = permissiveness(entity.entity_raw)
             if score > best_score then
                 best_score = score
                 best = entity
@@ -302,7 +385,7 @@ if mode == 'goblinize' then
         count = count + 1
     end
     print(('flip-ethics: copied %d ethics from %s (score %d) to your civ'):format(
-        count, entityName(best), best_score))
+        count, dfhack.df2console(entityName(best)), best_score))
     return
 end
 
@@ -319,6 +402,6 @@ if mode == 'copy' then
         count = count + 1
     end
     print(('flip-ethics: copied %d ethics from %s to your civ'):format(
-        count, entityName(target)))
+        count, dfhack.df2console(entityName(target))))
     return
 end
